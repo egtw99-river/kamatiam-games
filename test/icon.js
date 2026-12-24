@@ -1,0 +1,7 @@
+// 產生圖示：紅底金框骰子（四點＋中央紅心點）
+import zlib from 'node:zlib'; import fs from 'node:fs';
+const crc = b => { let c = ~0; for (const x of b) { c ^= x; for (let i = 0; i < 8; i++) c = c >>> 1 ^ (c & 1 ? 0xedb88320 : 0); } return ~c >>> 0; }, chunk = (t, d) => { const l = Buffer.alloc(4), e = Buffer.alloc(4), b = Buffer.concat([Buffer.from(t), d]); l.writeUInt32BE(d.length); e.writeUInt32BE(crc(b)); return Buffer.concat([l, b, e]); };
+const box = (x, y, h, r) => { const a = Math.max(Math.abs(x - .5) - h + r, 0), b = Math.max(Math.abs(y - .5) - h + r, 0); return Math.hypot(a, b) <= r; }, dot = (x, y, a, b, r) => Math.hypot(x - a, y - b) <= r;
+const col = (x, y) => box(x, y, .29, .08) ? (dot(x, y, .5, .5, .085) ? [207, 47, 39] : [[.36, .36], [.64, .36], [.36, .64], [.64, .64]].some(p => dot(x, y, ...p, .05)) ? [43, 29, 20] : [255, 244, 217]) : box(x, y, .33, .11) ? [242, 179, 43] : [207, 47, 39];
+for (const n of [192, 512]) { const raw = Buffer.alloc(n * (n * 3 + 1)); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const s = [0, 0, 0]; for (const i of [.25, .75]) for (const j of [.25, .75]) col((x + i) / n, (y + j) / n).forEach((v, k) => s[k] += v / 4); s.forEach((v, k) => raw[y * (n * 3 + 1) + 1 + x * 3 + k] = v); }
+  const h = Buffer.alloc(13); h.writeUInt32BE(n); h.writeUInt32BE(n, 4); h[8] = 8; h[9] = 2; fs.writeFileSync(`icon-${n}.png`, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', h), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])); }

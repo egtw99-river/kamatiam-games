@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>多機模擬</title><style>body{margin:0;display:flex;gap:6px;background:#222}iframe{width:375px;height:780px;border:0;flex:none}</style>
+<body><script>const q=new URLSearchParams(location.search),r=q.get('r')||'TESTR22M',n=+q.get('n')||4;for(let i=1;i<=n;i++){const k=`kmt${i}:me`;if(!localStorage.getItem(k))localStorage.setItem(k,JSON.stringify({p:'dev'+i,n:['阿明','小美','大雄','靜靜'][i-1],a:['🐻','🐱','🦖','🐧'][i-1]}));const f=document.createElement('iframe');f.src=`../?u=t${i}#r=${r}`;document.body.append(f)}</script>
+<script type="module">
+// 主控台工具：go('遊戲id', 步數) 開局並自動走到該步暫停
+import { GAMES as G } from '../js/games/index.js';
+const F = [...document.querySelectorAll('iframe')].map(f => f.contentWindow), D = window.D = { steps: 0, limit: 0 }, zz = ms => new Promise(r => setTimeout(r, ms)); window.F = F;
+setInterval(() => { for (const w of F) { const r = w.__room, m = r?.match; if (!m || m.s.over || m.s.wait || r.busy || r.seat < 0) continue; if (D.steps >= D.limit) return; const g = G[m.g]; if (!g.turn(m.s).includes(r.seat)) continue; D.steps++; r.send('act', { mid: m.id, a: g.bot(m.s, r.seat) }); } }, 60);
+window.finish = async () => { const r = F[0].__room, t = Date.now(); D.limit = 1e9; while (r.match && !r.match.s.over && Date.now() - t < 150000) await zz(200); await zz(900); };
+window.go = async (g, lim) => { await finish(); D.limit = lim; D.steps = 0; const r = F[0].__room; r.send('start', { g, seats: r.R.members.map(m => m.p) }); F.forEach(w => w.scrollTo(0, 0)); };
+</script>

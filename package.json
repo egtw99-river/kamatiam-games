@@ -1,0 +1,1 @@
+{ "name": "kamatiam-games", "private": true, "type": "module", "scripts": { "start": "node serve.js", "images": "node images.js", "test": "node test/games.test.js && node test/room.test.js" } }
