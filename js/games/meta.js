@@ -2,6 +2,10 @@
 import { sum } from './lib.js'; import { redPts, chain } from './cards.js';
 const cnt = a => sum(a.map(x => x.length)), alive = (s, a) => a.filter(x => x).length;
 export const META = {
+  climb: { goal: '兩顆骰子選一顆走，最先到 49 格山頂者勝。', sc: (s, p) => [s.pos[p], '格', `還差 ${49 - s.pos[p]}`], piles: s => [['山頂', '49 格'], ['領先', Math.max(...s.pos) + ' 格']] },
+  plane: { goal: '兩架飛機繞一圈，都先到家者勝。', sc: (s, p) => [s.pc[p].filter(x => x === 44).length, '／2 到家', s.pc[p].includes(-1) ? '有飛機待命' : '全部起飛'], piles: s => [['起飛', '擲 5 或 6'], ['再擲一次', '擲 6'], ['同色格', '跳 4 格']] },
+  estate: { goal: '買地、蓋房、收過路費，最後身價最高者勝。', sc: (s, p, me, G) => [s.m[p], '元', s.out[p] ? '破產' : `身價 ${G.total(s, p)}`], piles: s => [['剩餘回合', Math.max(...s.left)], ['無主地', 12 - s.own.filter(x => x >= 0).length], ['過起點', '＋5 元']] },
+  siege: { goal: '用骰子攻打鄰地，8 回合後地最多者勝。', sc: (s, p, me, G) => [G.mine(s, p).length, '塊', s.out[p] ? '出局' : `骰子 ${G.troops(s, p)} 顆`], piles: s => [['回合', `${Math.min(8, s.round)}／8`], ['中立地', s.own.filter(x => x < 0).length], ['每塊上限', '6 顆']] },
   bigtwo: { goal: '最先把手牌出完。用同牌型、更大的牌壓過上一手。', sc: (s, p) => [s.h[p].length, '張', s.out.includes(p) ? '這輪已過' : '剩牌'], piles: s => [['已出', (s.n === 2 ? 26 : 52) - cnt(s.h), 1], ['場上最大', s.last ? s.last.c.length + ' 張' : '無']] },
   colors: { goal: '最先出完手牌。出同顏色或同符號的牌。', sc: (s, p) => [s.h[p].length, '張', '剩牌'], piles: s => [['牌堆', s.d.length, 1], ['棄牌', s.pile.length + 1, 1], ['方向', s.dir > 0 ? '往右 →' : '← 往左']] },
   redpoint: { goal: '兩張湊成 10 就收走，紅牌才算分，總分最高者勝。', sc: (s, p) => [sum(s.got[p].map(c => redPts(c, s.n))), '分', `收 ${s.got[p].length} 張`], piles: s => [['牌堆', s.d.length, 1], ['桌面', s.tb.length + ' 張'], ['剩餘回合', s.d.length]] },

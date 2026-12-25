@@ -47,7 +47,7 @@ const btn = (t, x, cls = '', dis) => `<button class="btn ${cls}" data-x="${esc(J
 const PA = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8'], avatar = a => pic('avatar/' + a, PA.includes(a) ? '👤' : esc(a));
 const face = (w, on = true) => `<span class="av ${on ? '' : 'off'}">${avatar(w.a)}</span>`;
 const inMatch = () => room?.match && S.left !== room.match.id && (room.seat >= 0 || !room.match.s.over || S.watch === room.match.id);
-const stamp = g => `<span class="stamp k${g.color} ${hasPic('cover/' + g.id) ? 'art' : ''}">${pic('cover/' + g.id, g.ch)}</span>`;
+const stamp = g => `<span class="stamp k${g.color} ${hasPic('cover/' + g.id) ? 'art' : ''} ${picFile('cover/' + g.id)?.startsWith('cover/') ? 'full' : ''}">${pic('cover/' + g.id, g.ch)}</span>`;
 
 function landing() {
   return `<main class="door"><div class="sign"><h1>柑仔店桌遊</h1><p>2–4 支手機，點開就玩</p></div><section class="paper"><h2>第一次來？</h2><p>開一間你們專屬的房間，再把連結傳給其他人。</p>${btn('開新房間', { do: 'create' }, 'wide')}<hr><h2>朋友已經開好了</h2><form data-form="join"><label for="rc">輸入 8 碼房號</label><input id="rc" name="c" autocomplete="off" autocapitalize="characters" maxlength="9" placeholder="ABCD-2345" required>${`<button class="btn ghost wide">進房</button>`}</form></section></main>`;
@@ -90,11 +90,12 @@ const helping = () => { const m = room.match; return room.seat >= 0 && !m.s.over
 function table() {
   const m = room.match, G = GAMES[m.g], s = m.s, seat = room.seat, help = helping(), T = s.over || s.wait ? [] : G.turn(s);
   const away = T.map(i => m.seats[i]).filter(p => !isBot(p) && !room.online(p) && !room.R.auto[p]);
-  return `<header class="top"><button class="btn sm ghost lite" data-x='{"do":"exit"}'>大廳</button><h1>${G.name}</h1>${net.online ? '' : status()}${btn('表情', { sheet: 'emo' }, 'sm ghost lite')}${btn('規則', { sheet: 'rules' }, 'sm ghost lite')}</header>
+  return `<header class="top">${seat >= 0 && !s.over ? btn('離開', { sheet: 'quit' }, 'sm') : btn('大廳', { do: 'exit' }, 'sm ghost lite')}<h1>${G.name}</h1>${net.online ? '' : status()}${btn('表情', { sheet: 'emo' }, 'sm ghost lite')}${btn('規則', { sheet: 'rules' }, 'sm ghost lite')}</header>
   <div class="dash"><section class="seats n${m.seats.length}">${m.seats.map((p, i) => { const w = room.who(p), on = isBot(p) || room.online(p), [v, u, sub] = G.sc(s, i, seat, G); return `<div class="seat s${i} ${T.includes(i) ? 'turn' : ''}"><span class="who2">${face(w, on)}<b>${p === room.me.p ? '你' : esc(w.n)}</b></span><strong>${v}<i>${u}</i></strong><small>${room.R.auto[p] ? '電腦代打' : on ? sub : '離線'}</small></div>`; }).join('')}</section>
   <ul class="piles">${G.piles(s).map(([k, v, deck]) => `<li>${deck ? '<i class="deck"></i>' : ''}<span>${k}</span><b>${v}</b></li>`).join('')}</ul></div>
   ${help ? `<section class="paper help"><h2>${G.name}怎麼玩</h2><ul class="rules">${G.rules.map(r => `<li>${r}</li>`).join('')}</ul>${btn('知道了，開始玩', { do: 'got' }, 'wide')}</section>` : `<button class="goal" data-x='{"sheet":"rules"}'><span>${G.goal}</span><b>完整規則</b></button>`}
   ${s.log?.length && !help ? `<p class="log">${say(s.log.slice(-2).map(x => `<span>${x}</span>`).join(''), m)}</p>` : ''}
+  ${askWait()}
   ${away.length ? `<div class="away">${away.map(p => `<span>${esc(room.who(p).n)} 離線了</span>${btn('請電腦代打', { do: 'auto', p }, 'sm')}`).join('')}</div>` : ''}
   <main class="play ${room.busy ? 'busy' : ''}">${help ? '' : s.over ? result(m, G) : say(G.view(s, seat, ui, {}), m)}</main>`;
 }
@@ -109,7 +110,11 @@ function sheet() {
   const x = S.sheet; if (!x || !room?.R) return ''; let h = '';
   const wrap = (t, b) => `<div class="veil" data-x='{"sheet":null}'></div><section class="sheet-up" role="dialog" aria-label="${t}"><div class="sh"><h2>${t}</h2>${btn('關閉', { sheet: null }, 'sm ghost')}</div>${b}</section>`;
   if (x.sheet === 'emo') return wrap('傳個表情', `<div class="emos">${EMO.map(e => `<button data-x='{"emo":"${e}"}'>${e}</button>`).join('')}</div>`);
-  if (x.sheet === 'rules') { const m = room.match; if (!m) return ''; const G = GAMES[m.g]; return wrap(G.name + '規則', `<ul class="rules">${G.rules.map(r => `<li>${r}</li>`).join('')}</ul>${!m.s.over && room.seat >= 0 ? btn(S.arm === 'quit' ? '再點一次，結束這局（不計分）' : '中止這局', { do: 'quit' }, S.arm === 'quit' ? 'wide' : 'ghost wide') : ''}`); }
+  if (x.sheet === 'rules') { const m = room.match; if (!m) return ''; const G = GAMES[m.g]; return wrap(G.name + '規則', `<ul class="rules">${G.rules.map(r => `<li>${r}</li>`).join('')}</ul>`); }
+  if (x.sheet === 'quit') {
+    const m = room.match; if (!m || m.s.over || room.seat < 0) return ''; const oth = m.seats.filter(p => p !== room.me.p && !isBot(p) && room.online(p)).map(p => esc(room.who(p).n));
+    return wrap('離開這局？', `<p>${oth.length ? `要${oth.join('、')}${oth.length > 1 ? '都' : ''}同意，大家才會一起回到大廳。` : '目前沒有其他在線的對手，會直接結束。'}這局不計分。</p>${btn(oth.length ? '徵求同意，一起離開' : '結束這局', { do: 'ask' }, 'wide')}${btn('先回大廳看看，牌局保留', { do: 'exit' }, 'ghost wide')}`);
+  }
   if (x.sheet === 'game') {
     const G = GAMES[x.g], mem = room.R.members.filter(m => room.online(m.p)), bots = S.bots || 0, who = [...mem.filter(m => !S.skip?.includes(m.p)).map(m => m.p), ...Object.keys(BOTS).slice(0, bots)], n = who.length, live = room.match && !room.match.s.over, ok = n >= G.min && n <= G.max && !live;
     return wrap(G.name, `<div class="meta">${stamp(G)}<p>${G.min}–${G.max} 人・約 ${G.mins} 分鐘${G.best ? `<br>${G.best}最好玩` : ''}</p></div>
@@ -129,14 +134,46 @@ function sheet() {
   }
   return '';
 }
+// ---------- 中途離開：徵求對手同意
+const asking = () => { const m = room?.match; return m?.ask && !m.s.over && room.seat >= 0 ? m.ask : null; };
+const mustAnswer = () => { const a = asking(); return a && !a.ok.includes(room.me.p) && !room.pend.some(x => x.type === 'quit'); };
+const askWait = () => { const a = asking(); if (!a?.ok.includes(room.me.p)) return ''; const w = room.waiting().map(p => esc(room.who(p).n)); return `<div class="away"><span>等${w.join('、')}同意離開（${a.ok.length}／${a.ok.length + w.length}）</span>${btn(a.by === room.me.p ? '取消' : '改成繼續玩', { do: 'no', id: a.id }, 'sm ghost')}</div>`; };
+const askBox = () => { if (!mustAnswer()) return ''; const a = asking(); return `<div class="veil"></div><section class="askbox" role="alertdialog" aria-label="對手想離開"><span class="mid">${face(room.who(a.by))}</span><h2>${esc(room.who(a.by).n)}想結束這局</h2><p>都同意就一起回大廳，這局不計分。</p><div class="two">${btn('繼續玩', { do: 'no', id: a.id }, 'ghost')}${btn('同意離開', { do: 'yes', id: a.id })}</div></section>`; };
+let seenM = null, seenAsk = '';
+const toast = t => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; $('#fx').append(d); setTimeout(() => d.remove(), 3600); };
+function notice() {
+  const m = room?.match, a = asking(), p = seenM;
+  if (p && !m) toast('這局已結束，大家一起回到大廳（不計分）');
+  else if (p?.ask && m?.id === p.id && !m.ask && m.no?.id === p.ask.id) toast(m.no.p === p.ask.by ? `${room.who(m.no.p).n}取消了離開` : `${room.who(m.no.p).n}想繼續玩`);
+  if (a && a.id !== seenAsk && a.by !== room.me.p) beep(523, 440); if (a) seenAsk = a.id;
+  seenM = m && !m.s.over && room.seat >= 0 ? m : null;
+}
+
+// ---------- 房間人員：可拖曳的浮動氣泡
+const bub = $('#bub'), bp = LS.get('bub') || { r: 1, y: 0 }; let crewOpen = false, bubHtml = '';
+function bubble() {
+  const R = room?.R, show = !!(code && me && R && !S.sheet && !mustAnswer() && room.member()); bub.hidden = !show; if (!show) { crewOpen = false; return; }
+  const m = room.match, live = m && !m.s.over, on = R.members.filter(x => room.online(x.p)).length, free = MAX - R.members.length;
+  const st = x => !room.online(x.p) ? '離線' : live && m.seats.includes(x.p) ? '對局中' : '在房間';
+  const h = `<button class="bub" data-b="t" aria-expanded="${crewOpen}" aria-label="房間現在 ${on} 人，看名單"><b>${on}</b><small>人在線</small></button>${crewOpen ? `<div class="crewbox"><h3>房間成員 ${R.members.length}／${MAX}</h3><ul>${R.members.map(x => `<li>${face(x, room.online(x.p))}<b>${esc(x.n)}${x.p === room.me.p ? '（你）' : ''}</b><small class="${room.online(x.p) ? 'on' : ''}">${st(x)}</small></li>`).join('')}</ul>${free ? `<button class="btn sm wide" data-b="i">邀請朋友，還有 ${free} 個空位</button>` : ''}</div>` : ''}`;
+  bub.className = (bp.r ? 'r' : 'l') + (bp.y > .5 ? ' up' : ''); bub.style.top = bp.y ? `calc(${bp.y * 100}dvh - 28px)` : 'calc(env(safe-area-inset-top) + 246px)'; if (h !== bubHtml) bub.innerHTML = bubHtml = h;
+}
+{
+  let g = null, moved = false;
+  bub.addEventListener('pointerdown', e => { const b = e.target.closest('.bub'); moved = false; if (b) { g = { x: e.clientX, y: e.clientY }; b.setPointerCapture(e.pointerId); } });
+  bub.addEventListener('pointermove', e => { if (!g || (!moved && Math.hypot(e.clientX - g.x, e.clientY - g.y) < 8)) return; moved = true; bp.r = e.clientX > innerWidth / 2 ? 1 : 0; bp.y = Math.min(.9, Math.max(.12, e.clientY / innerHeight)); bubble(); });
+  for (const t of ['pointerup', 'pointercancel']) bub.addEventListener(t, () => { if (g && moved) LS.set('bub', bp); g = null; });
+  bub.addEventListener('click', e => { const k = e.target.closest('[data-b]')?.dataset.b; if (!k || moved) return; if (k === 'i') { crewOpen = false; S.sheet = { sheet: 'invite' }; render(); } else { crewOpen = !crewOpen; bubble(); } });
+  addEventListener('pointerdown', e => { if (crewOpen && !bub.contains(e.target)) { crewOpen = false; bubble(); } });
+}
 function render() {
   if (down) { dirty = true; return; } dirty = false;
   if (document.activeElement?.matches?.('#app input:not([type=radio]), #app select') && last) return;
   const m = room?.match, k = m ? m.id + '/' + (GAMES[m.g].uiKey?.(m.s) ?? `${m.s.turn}/${m.s.round ?? ''}`) : ''; if (k !== uiKey) { uiKey = k; ui = {}; timers.forEach(clearTimeout); timers.clear(); }
   if (m && !m.s.over && room.seat >= 0 && S.sheet?.sheet === 'game') S.sheet = null;
-  const on = inMatch(), html = !code ? landing() : !me ? profile() : !room ? `<main class="door"><div class="sign"><h1>柑仔店桌遊</h1><p>開門中…</p></div></main>` : (on ? table() : lobby()) + sheet();
+  const on = inMatch(), html = !code ? landing() : !me ? profile() : !room ? `<main class="door"><div class="sign"><h1>柑仔店桌遊</h1><p>開門中…</p></div></main>` : (on ? table() : lobby()) + (askBox() || sheet());
   if (html !== last) { const sc = $('.sheet-up')?.scrollTop, r = S.sheet && document.activeElement?.type === 'radio'; if (!r) { last = html; app.innerHTML = html; if (sc) { const e = $('.sheet-up'); if (e) e.scrollTop = sc; } } }
-  document.body.className = on ? 'ingame' : '';
+  document.body.className = on ? 'ingame' : ''; bubble(); notice();
   if (on && !m.s.over) { if (!helping()) GAMES[m.g].mount?.(m.s, room.seat, ui, api); wake(); }
   if (m) { const t = m.s.over ? 'over' : !m.s.wait && room.seat >= 0 && GAMES[m.g].turn(m.s).includes(room.seat) ? 'turn' + uiKey : '', mark = m.id + t; if (t && mark !== turnMark) { if (t === 'over') { if (room.seat >= 0 && room.settled) m.s.over.rank[room.seat] === 1 ? beep(523, 659, 784, 1047) : beep(392, 330); } else { beep(660, 880); if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(40); } } if (t) turnMark = mark; }
 }
@@ -146,11 +183,12 @@ const timers = new Set(), api = { redraw: render, act: a => { room.send('act', {
 const CMD = {
   got() { LS.set('seen', { ...LS.get('seen'), [room.match.g]: 1 }); scrollTo(0, 0); },
   create() { code = newCode(); LS.set('code', code); history.replaceState(null, '', `${location.pathname}${location.search}#r=${code}`); boot(); },
-  back() { S.left = null; S.watch = room.match.id; }, exit() { S.left = room.match?.id; S.watch = null; },
+  back() { S.left = null; S.watch = room.match.id; }, exit() { S.left = room.match?.id; S.watch = null; S.sheet = null; },
   draw() { const n = room.R.members.filter(m => room.online(m.p)).length, L = LIST.filter(g => n < 2 || (g.min <= n && g.max >= n)); S.sheet = { sheet: 'game', g: L[Math.floor(Math.random() * L.length)].id }; },
   start({ g, seats }) { S.left = null; room.send('start', { g, seats }); }, again() { const m = room.match, seats = m.seats.filter(p => isBot(p) || room.online(p)); if (seats.length < GAMES[m.g].min) { S.sheet = { sheet: 'game', g: m.g }; S.left = m.id; } else room.send('start', { g: m.g, seats }); },
   auto({ p }) { room.send('auto', { p }); },
-  quit() { if (arm('quit')) { room.send('quit', { mid: room.match.id }); S.sheet = null; } }, clear() { if (arm('clear')) { room.send('clear'); S.sheet = null; } }, kick({ p }) { if (arm('kick' + p)) room.send('kick', { p }); },
+  ask() { S.sheet = null; if (room.match) room.send('quit', { mid: room.match.id }); }, yes({ id }) { if (room.match) room.send('quit', { mid: room.match.id, yes: id }); }, no({ id }) { if (room.match) room.send('quit', { mid: room.match.id, no: id }); },
+  clear() { if (arm('clear')) { room.send('clear'); S.sheet = null; } }, kick({ p }) { if (arm('kick' + p)) room.send('kick', { p }); },
   leave() { if (room.member() && !arm('leave')) return; room.pause(); LS.set('code', ''); setTimeout(() => { location.hash = ''; location.reload(); }, 300); },
   claim({ p }) { if (arm('claim' + p)) { const w = room.who(p); LS.set('me', { p, n: w.n, a: w.a }); room.pause(); setTimeout(() => location.reload(), 300); } },
   mute() { LS.set('mute', !mute()); },
@@ -168,7 +206,7 @@ app.addEventListener('click', e => {
     else if (u.pad !== undefined) { const v = ui.v || ''; ui.v = u.pad === '⌫' ? v.slice(0, -1) : v.length < u.max ? v + u.pad : v; }
     else { const a = ui.sel || [], h = a.includes(u.sel); ui.sel = h ? a.filter(x => x !== u.sel) : u.max === 1 ? [u.sel] : a.length < u.max ? [...a, u.sel] : a; if (u.max === 1) ui = { sel: ui.sel }; }
   } else {
-    const x = J('data-x'); if (x.do !== 'quit' && x.do !== 'clear' && x.do !== 'kick' && x.do !== 'claim' && x.do !== 'leave') S.arm = '';
+    const x = J('data-x'); if (x.do !== 'clear' && x.do !== 'kick' && x.do !== 'claim' && x.do !== 'leave') S.arm = '';
     if (x.do) CMD[x.do](x); else if ('sheet' in x) { if (x.sheet === 'game') { S.bots = 0; S.skip = []; } S.sheet = x.sheet ? x : null; } else if (x.emo) { room.emote(x.emo); S.sheet = null; }
     else if (x.skip) S.skip = S.skip.includes(x.skip) ? S.skip.filter(p => p !== x.skip) : [...S.skip, x.skip]; else if ('bots' in x) S.bots = x.bots; else Object.assign(S, x);
     if (x.tab || x.do === 'exit' || x.do === 'back') scrollTo(0, 0);

@@ -38,15 +38,21 @@ export class Room {
 
   tick() {
     if (this.paused) return;
+    // 自己斷網時不搶主機；連回來先聽別人的最新狀態，避免用舊牌局蓋掉大家
+    if (this.net.online === 0) { this.lost = true; return; }
+    if (this.lost) { this.lost = false; if (this.settle < Infinity) return this.resume(); }
     if (this.now() - this.hb > HB) this.beat();
     if (!this.settled) return;
+    // 主機安靜太久先連續點名，真的沒回應才接手，避免漏收訊息就誤判離線
+    if (this.R && !this.host && this.now() - (this.seen.get(this.R.host) ?? 0) > 13000 && this.member(this.R.host)) this.beat({ hi: 1 });
     if (!this.R) { this.R = { t: 1, v: 0, host: this.me.p, members: [{ p: this.me.p, n: this.me.n, a: this.me.a }], m: null, acks: {}, auto: {}, clr: 0 }; this.commit(); }
-    else if (!this.host && !this.online(this.R.host)) {
+    else if (!this.host && !this.online(this.R.host) && this.now() >= this.settle + 4000) {
       const on = this.R.members.filter(m => this.online(m.p));
       if (!on.length || on[0].p === this.me.p) { this.R = clone(this.R); this.R.t++; this.R.host = this.me.p; this.commit(); }
     }
     const m = this.member();
     if (!this.pend.some(x => x.type === 'join') && (m ? m.n !== this.me.n || m.a !== this.me.a : this.R.members.length < MAX)) this.send('join', { n: this.me.n, a: this.me.a });
+    if (this.host && this.match?.ask && !this.match.s.over && !this.waiting().length) { this.R = clone(this.R); this.R.m = null; this.commit(); }
     if (this.host) { this.drain(); if (!this.timer) this.schedule(); }
     else if (this.pend.length && this.now() - this.pend[0].at > 2500) this.flush();
     this.syncRecs();
@@ -63,7 +69,7 @@ export class Room {
 
   // ---- 收訊
   recv(c, f, d) {
-    if (c === 's') this.adopt(d);
+    if (c === 's') { if (this.settled && f !== this.me.p && f === d?.host && newer(d, this.R)) this.seen.set(f, this.now()); this.adopt(d); }
     else if (c === 'h') this.mergeRecs(d);
     else if (f === this.me.p) return;
     else if (c === 'e') this.onEmote(f, String(d).slice(0, 8));
@@ -96,12 +102,20 @@ export class Room {
     else if (!mem) { /* 不是房內成員 */ }
     else if (type === 'kick') { if (!this.online(d.p) && !(m && !m.s.over && m.seats.includes(d.p))) { R.members = R.members.filter(x => x.p !== d.p); delete R.acks[d.p]; } }
     else if (type === 'start') this.begin(d);
-    else if (type === 'quit') { if (m && m.id === d.mid && !m.s.over) R.m = null; }
+    else if (type === 'quit') { if (m && m.id === d.mid && !m.s.over && m.seats.includes(f)) this.quit(m, f, d); }
     else if (type === 'auto') { if (m && !this.online(d.p)) R.auto[d.p] = 1; }
     else if (type === 'clear') R.clr = this.now();
     else if (type === 'act' && m && m.id === d.mid) { const s = applyAct(this.games[m.g], m.s, m.seats.indexOf(f), d.a); if (s) m.s = s; }
     this.commit();
   }
+  /** 中途離開：其他在線的真人都同意才結束，不計分。電腦和離線的人不用等。 */
+  quit(m, f, d) {
+    if (d.no) { if (m.ask?.id === d.no) { m.no = { id: d.no, p: f }; m.ask = null; } return; }
+    if (d.yes) { if (m.ask?.id === d.yes && !m.ask.ok.includes(f)) m.ask.ok.push(f); }
+    else if (!m.ask) m.ask = { id: rid(), by: f, ok: [f] }; else if (!m.ask.ok.includes(f)) m.ask.ok.push(f);
+    if (m.ask && !this.waiting(m).length) this.R.m = null;
+  }
+  waiting(m = this.match) { return m?.ask ? m.seats.filter(p => !isBot(p) && !m.ask.ok.includes(p) && this.online(p)) : []; }
   begin({ g, seats }) {
     const R = this.R, G = this.games[g]; if (!G || (R.m && !R.m.s.over)) return;
     seats = [...new Set(seats)].filter(p => BOTS[p] || R.members.some(m => m.p === p));
