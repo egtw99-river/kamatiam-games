@@ -1,6 +1,6 @@
 // 用假的網路（延遲＋15% 掉包＋亂序）驗證連線邏輯。
 import assert from 'node:assert/strict'; import { mock } from 'node:test';
-import { Room, standings } from '../js/room.js'; import { GAMES } from '../js/games/index.js';
+import { Room, standings } from '../js/room.js'; import { GAMES } from '../js/games/index.js'; import { AI } from '../js/games/trad.js'; AI.deep = 1;
 mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1.8e12 });
 const flush = () => new Promise(r => setImmediate(r));
 async function run(ms) { for (let i = 0; i < ms; i += 50) { mock.timers.tick(50); if (Date.now() % 1000 === 0) devs.forEach(d => d.room.tick()); } await flush(); }
@@ -24,7 +24,7 @@ const play = async (g, seats, hook) => {
   b.room.send('start', { g, seats }); await until(() => devs.filter(x => x.on).every(x => x.room.match?.g === g && !x.room.match.s.over), 60000, g + ' 開局'); let k = 0;
   await until(() => { const live = devs.filter(x => x.on); if (live.every(x => x.room.match?.s.over)) return true; k++; hook?.(k); for (const x of devs) { const m = x.room.match, i = x.room.seat; if (x.on && i >= 0 && !x.room.busy && !m.s.over && !m.s.wait && GAMES[g].turn(m.s).includes(i)) x.room.send('act', { mid: m.id, a: GAMES[g].bot(m.s, i) }); } }, 4e6, g + ' 打完');
 };
-for (const g of Object.keys(GAMES)) await play(g, ['a', 'b', 'c', 'd']);
+for (const g of Object.keys(GAMES)) await play(g, ['a', 'b', 'c', 'd'].slice(0, GAMES[g].max));
 await until(() => same() && devs.every(x => x.room.records().length === NG), 90000, '戰績一致'); console.log(`ok ${NG} 款四機連線打完（15% 掉包），四台戰績一致`);
 
 // 主機在牌局中消失 → 他人接手；離線者可請電腦代打，回來後恢復

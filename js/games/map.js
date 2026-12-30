@@ -1,16 +1,7 @@
 // 地圖骰子遊戲：山路蛇梯、飛行棋、環島置產、骰子攻城
-import { rnd, pick, range, shuffle, sum, say, next, finish, finishBy, B, act, loc, die, bar, hint } from './lib.js';
+import { rnd, pick, range, shuffle, sum, say, next, finish, finishBy, B, act, loc, die, bar, hint, status, glide, versus } from './lib.js';
 
-/** 棋子沿路徑滑動。畫面重繪時會從原本的進度接續，不會重頭播放。 */
-let run = null;
-const glide = (key, sel, frames) => {
-  if (!frames || frames.length < 2 || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
-  if (run?.key !== key) run = { key, at: performance.now() };
-  const el = document.querySelector(sel), dur = Math.min(1100, 170 * (frames.length - 1)), t = performance.now() - run.at;
-  if (!el || t >= dur || el.dataset.g === String(key)) return; el.dataset.g = key; el.animate(frames, { duration: dur }).currentTime = t;
-};
 const at = ([x, y]) => `transform:translate(${x}px,${y}px)`, key = () => 1 + rnd(1e9);
-const status = (h, d = []) => `<div class="stat">${hint(h)}${d.map(v => die(v, { cls: 'sm' })).join('')}</div>`;
 const token = (p, xy, r, id, cls = '') => `<g class="tok s${p} ${cls}" data-t="${id}" style="${at(xy)}"><circle r="${r}"/><text y="${r * .38}" style="font-size:${r * 1.1}px">{a${p}}</text></g>`;
 
 // ==================== 山路蛇梯 ====================
@@ -171,6 +162,7 @@ const siege = {
   },
   close(s) { const L = range(s.n, i => this.mine(s, i).length); finishBy(s, L.map((x, i) => s.out[i] ? s.out[i] - 99 : x + this.troops(s, i) / 1000), L, '塊地'); },
   bot(s, p) { let b = null, v = 0; for (const f of this.mine(s, p)) if (s.dc[f] > 1) for (const t of NEAR[f]) if (s.own[t] !== p) { const w = s.dc[f] - s.dc[t] + (s.dc[f] === FULL ? 1 : 0) + Math.random() * .5; if (w > v + (b ? 0 : .3)) { v = w; b = { f, t }; } } return b || { end: 1 }; },
+  fx: (s, prev) => { const r = s.res; if (!r || r.f === prev.res?.f && r.t === prev.res?.t && s.dc.join() === prev.dc.join()) return; return { p: r.p, big: true, h: versus(`{${r.p}}`, `<b class="num">${sum(r.A)}</b>`, sum(r.A) > sum(r.D) ? '＞' : sum(r.A) === sum(r.D) ? '＝' : '＜', r.o < 0 ? '中立' : `{${r.o}}`, `<b class="num">${sum(r.D)}</b>`) + `<p>骰子總和比大小：<b>${r.win ? '攻下這塊地' : '守住了'}</b></p>` }; },
   view(s, me, ui) {
     const my = s.turn === me, f = my ? ui.sel?.[0] : undefined, ok = f !== undefined && s.own[f] === me && s.dc[f] > 1, r = s.res, who = o => o < 0 ? '中立' : `{${o}}`;
     return `${status(my ? ok ? '點發亮的鄰地進攻' : '點自己 2 顆以上的地' : `{${s.turn}} 進攻中`)}<svg class="map hexes" viewBox="0 0 360 334">${HEX.map(([x, y], i) => { const o = s.own[i], hit = ok && o !== me && NEAR[f].includes(i), sel = my && o === me && s.dc[i] > 1 && NEAR[i].some(j => s.own[j] !== me); return `<g transform="translate(${x} ${y})" class="hex ${o < 0 ? '' : 's' + o} ${ok && i === f ? 'pickd' : hit ? 'hit' : ''} ${r && (i === r.t || i === r.f) ? 'news' : ''} ${ok && !hit && i !== f ? 'far' : ''}" ${hit ? act({ f, t: i }) : sel ? loc({ sel: i, max: 1 }) : ''}><polygon points="${HP}"/><rect x="-16" y="-17" width="32" height="32" rx="8"/><text y="8">${s.dc[i]}</text></g>`; }).join('')}</svg>

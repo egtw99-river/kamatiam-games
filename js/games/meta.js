@@ -2,6 +2,13 @@
 import { sum } from './lib.js'; import { redPts, chain } from './cards.js';
 const cnt = a => sum(a.map(x => x.length)), alive = (s, a) => a.filter(x => x).length;
 export const META = {
+  xiangqi: { goal: '將死對方的將（帥）獲勝。', sc: (s, p) => [s.dead.filter(v => p ? v > 0 : v < 0).length, '吃子', p ? '黑方' : '紅方・先走'], piles: s => [['第幾手', s.no + 1], ['沒吃子', `${Math.floor(s.idle / 2)}／40 回合`]] },
+  banqi: { goal: '翻棋、吃子，吃光對方獲勝。', sc: (s, p) => [s.dead.filter(v => v * s.col[p] < 0).length, '吃子', s.col[p] ? s.col[p] > 0 ? '紅方' : '黑方' : '還沒翻棋'], piles: s => [['蓋著的棋', s.b.filter((v, i) => v && !s.up[i]).length], ['沒翻沒吃', `${s.idle}／50 步`]] },
+  gomoku: { goal: '最先把五顆棋連成一線獲勝。', sc: (s, p) => [s.b.filter(x => x === p + 1).length, '手', p ? '白子' : '黑子・先下'], piles: s => [['第幾手', s.no + 1], ['獲勝', '連成 5 顆']] },
+  weiqi: { goal: '圍地加棋子較多者獲勝，白方加 5.5 目。', sc: (s, p) => [s.cap[p], '提子', p ? '白子・加 5.5' : '黑子・先下'], piles: s => [['第幾手', s.no + 1], ['結束', '雙方接連虛手']] },
+  othello: { goal: '夾住對方就翻成自己的，棋子多者獲勝。', sc: (s, p) => [s.b.filter(x => x === p + 1).length, '子', p ? '白子' : '黑子・先下'], piles: s => [['空格', s.b.filter(x => !x).length], ['獲勝', '棋子較多']] },
+  jungle: { goal: '走進對方獸穴，或吃光對方獲勝。', sc: (s, p) => [s.b.filter(v => p ? v < 0 : v > 0).length, '隻', p ? '藍方' : '紅方・先走'], piles: s => [['第幾手', s.no + 1], ['沒吃子', `${Math.floor(s.idle / 2)}／30 回合`]] },
+  checkers: { goal: '6 顆棋全部走到正對面的角落獲勝。', sc: (s, p, me, G) => [G.in(s, p), '／6 到達', `還差 ${Math.max(0, G.left(s, p))} 步`], piles: s => [['回合', `${Math.min(60, Math.floor(s.no / s.n) + 1)}／60`], ['連跳', '不限次數']] },
   climb: { goal: '兩顆骰子選一顆走，最先到 49 格山頂者勝。', sc: (s, p) => [s.pos[p], '格', `還差 ${49 - s.pos[p]}`], piles: s => [['山頂', '49 格'], ['領先', Math.max(...s.pos) + ' 格']] },
   plane: { goal: '兩架飛機繞一圈，都先到家者勝。', sc: (s, p) => [s.pc[p].filter(x => x === 44).length, '／2 到家', s.pc[p].includes(-1) ? '有飛機待命' : '全部起飛'], piles: s => [['起飛', '擲 5 或 6'], ['再擲一次', '擲 6'], ['同色格', '跳 4 格']] },
   estate: { goal: '買地、蓋房、收過路費，最後身價最高者勝。', sc: (s, p, me, G) => [s.m[p], '元', s.out[p] ? '破產' : `身價 ${G.total(s, p)}`], piles: s => [['剩餘回合', Math.max(...s.left)], ['無主地', 12 - s.own.filter(x => x >= 0).length], ['過起點', '＋5 元']] },

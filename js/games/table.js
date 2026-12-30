@@ -1,4 +1,4 @@
-import { rnd, pick, range, shuffle, sum, say, next, finish, finishBy, B, U, act, loc, die, bar, hint, pic } from './lib.js';
+import { rnd, pick, range, shuffle, sum, say, next, finish, finishBy, B, U, act, loc, die, bar, hint, pic, versus } from './lib.js';
 
 // ==================== 吹牛骰子 ====================
 const val = f => f === 1 ? 7 : f;
@@ -23,6 +23,7 @@ const liar = {
     let best = null, bv = -99; for (let f = 1; f <= 6; f++) for (let q = this.low(s); q <= this.total(s); q++) if (this.ok(s, q, f)) { const v = est(f) - q + Math.random() * .8 - (f === 1 ? .5 : 0); if (v > bv) { bv = v; best = { q, f }; } break; }
     return !best || (s.bid && bv < -1.6) ? { call: 1 } : best;
   },
+  fx: (s, prev) => { const r = s.res, b = s.bid; if (r && !prev.res) return { p: r.by, big: true, h: versus(`{${b.p}} 喊`, `<b class="num">${b.q}</b>`, r.c >= b.q ? '≦' : '＞', '實際', `<b class="num">${r.c}</b>`) + `<p>{${r.by}} 抓 {${b.p}}：<b>{${r.lose}} 少一條命</b></p>` }; if (b && !r) return { p: b.p, h: `<div class="fxone"><small>{${b.p}} 喊</small><b class="num">${b.q}</b><b>個</b>${die(b.f, { cls: 'sm' })}</div>${prev.bid ? `<p>比上一家的 ${prev.bid.q} 個 ${prev.bid.f} 更大</p>` : ''}` }; },
   uiKey: s => s.round + '/' + (s.bid ? s.bid.q + '-' + s.bid.f : ''),
   view(s, me, ui) {
     const my = !s.res && s.turn === me, b = s.bid, hit = x => b && (x === b.f || (s.wild && x === 1));
@@ -109,7 +110,7 @@ const dots = {
   act(s, p, { e }) {
     if (s.e[e] !== -1) return false; s.e[e] = p; s.last = e; let g = 0;
     range(s.k * s.k).forEach(i => { if (s.b[i] < 0 && this.sides(s.k, i).every(x => s.e[x] >= 0)) { s.b[i] = p; g++; } });
-    if (g) say(s, `{${p}} 佔領 ${g} 格，再畫一條`); else s.turn = (p + 1) % s.n;
+    if (g) say(s, `{${p}} 佔領 ${g} 格，再畫一條`); else { s.turn = (p + 1) % s.n; say(s, `{${p}} 畫了一條線`); }
     if (s.e.every(x => x >= 0)) finish(s, range(s.n, i => s.b.filter(x => x === i).length), '格');
   },
   bot(s) {
@@ -137,7 +138,7 @@ const memory = {
   act(s, p, { i }) {
     if (!(i >= 0 && i < 30) || s.own[i] >= 0 || s.up.includes(i)) return false; s.up.push(i); if (s.up.length < 2) return;
     const [a, b] = s.up; if (s.c[a] === s.c[b]) { s.own[a] = s.own[b] = p; s.up = []; say(s, `{${p}} 找到一對，繼續翻`); if (s.own.every(x => x >= 0)) finish(s, range(s.n, q => s.own.filter(x => x === q).length / 2), '對'); }
-    else s.wait = 1500;
+    else { s.wait = 1500; say(s, `{${p}} 翻的兩張不一樣`); }
   },
   tick(s) { s.up = []; s.turn = (s.turn + 1) % s.n; },
   bot(s) { const free = range(30).filter(i => s.own[i] < 0 && !s.up.includes(i)); if (s.up.length && Math.random() < .35) return { i: free.find(i => s.c[i] === s.c[s.up[0]]) }; return { i: pick(free) }; },

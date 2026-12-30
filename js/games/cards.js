@@ -1,4 +1,4 @@
-import { rnd, pick, range, shuffle, sum, say, next, finish, finishBy, rk, st, cname, red, SUIT, RANK, B, U, act, loc, poker, back, bar, hint, esc, pic } from './lib.js';
+import { rnd, pick, range, shuffle, sum, say, next, finish, finishBy, rk, st, cname, red, SUIT, RANK, B, U, act, loc, poker, back, bar, hint, esc, pic, versus } from './lib.js';
 
 // ==================== 大老二 ====================
 const KIND = ['', '順子', '葫蘆', '鐵支', '同花順'];
@@ -61,6 +61,7 @@ const bigtwo = {
     if (s.last && !danger && cost(c) > 500 && s.h[p].length > 6) return { pass: 1 };
     return { play: c };
   },
+  fx: (s, prev) => { const l = s.last, o = prev.last, mini = c => c.map(x => poker(x, { cls: 'mn' })).join(''), nm = c => `${KIND[evalPlay(c).lv] || (c.length === 2 ? '一對' : '單張')}`; if (!l || (o && o.p === l.p && o.c.join() === l.c.join())) return; return { p: l.p, h: `<div class="fxone"><small>{${l.p}} 出${nm(l.c)}</small><span class="row">${mini(l.c)}</span></div>${o ? `<p>壓過 {${o.p}} 的${nm(o.c)} ${o.c.map(cname).join(' ')}</p>` : ''}` }; },
   uiKey: s => s.turn + '/' + s.log.at(-1),
   view(s, me, ui) {
     const mine = s.h[me] || [], my = s.turn === me, sel = (ui.sel || []).filter(c => mine.includes(c)), e = evalPlay(sel);
@@ -97,6 +98,7 @@ const redpoint = {
     for (const c of s.h[p]) { const m = s.tb.filter(x => mate(c, x)); if (!m.length) { const v = -redPts(c, s.n) - 1; if (v > bv) { bv = v; best = { c }; } } for (const t of m) { const v = redPts(c, s.n) + redPts(t, s.n); if (v > bv) { bv = v; best = { c, t }; } } }
     return best;
   },
+  fx: s => { const l = s.last, P = c => poker(c, { cls: 'mn' }); return l && { p: l.p, h: `<div class="fxone"><small>{${l.p}} 出</small>${P(l.c)}${l.t !== null ? '<b>收</b>' + P(l.t) : '<b>留桌上</b>'}</div><div class="fxone"><small>翻牌</small>${P(l.f)}${l.g !== null ? '<b>收</b>' + P(l.g) : '<b>留桌上</b>'}</div>` }; },
   view(s, me, ui) {
     const mine = s.h[me] || [], my = s.turn === me, c = (ui.sel || []).find(x => mine.includes(x)), m = c === undefined ? [] : s.tb.filter(x => mate(c, x)), l = s.last;
     return `${l ? `<div class="replay"><small>{${l.p}}</small>${poker(l.c)}${l.t !== null ? '＋' + poker(l.t) : '<small>留桌上</small>'}<small>翻</small>${poker(l.f)}${l.g !== null ? '＋' + poker(l.g) : '<small>留桌上</small>'}</div>` : ''}
