@@ -135,3 +135,4 @@ body { background-image:var(--felt,none); background-size:cover; background-posi
 .play { grid-template-columns:minmax(0,1fr); } .trad .lots { grid-template-columns:minmax(0,1fr); }
 .felt .goto .dot { fill:#ffe08a; stroke:#174a32; }
 .trad .lot { grid-template-columns:auto minmax(0,1fr); } .trad .lot .row { gap:4px; } .trad .lot .pc.tiny { width:25px; height:25px; }
+.lvs { display:grid; grid-template-columns:repeat(3,1fr); gap:7px; } .lvs button { min-height:46px; display:flex; align-items:center; justify-content:center; gap:7px; border-radius:12px; background:var(--paper2); font-weight:700; font-size:.95rem; } .lvs b { font-size:1.15rem; font-weight:900; color:var(--red); } .lvs .on { background:var(--red); color:#fff; } .lvs .on b { color:#fff; }

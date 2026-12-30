@@ -1,6 +1,7 @@
 import { Net, networkOffset } from './net.js';
 import { Room, standings, isBot, BOTS, MAX } from './room.js';
 import { LIST, GAMES, CATS } from './games/index.js';
+import { LEVELS } from './games/ai.js';
 import { esc, pic, hasPic, picFile, setPics } from './games/lib.js';
 import qrcode from '../vendor/qrcode.js';
 
@@ -22,10 +23,18 @@ async function boot() {
   LS.set('code', code); history.replaceState(null, '', `${location.pathname}${location.search}#r=${code}`);
   off = await networkOffset('./manifest.json'); const now = () => Date.now() + off;
   net = new Net({ code, now, onMsg: (c, f, d) => room.recv(c, f, d), onStatus: first => { if (first) room.connected(); render(); } });
-  room = new Room({ net, me, now, games: GAMES, store: { get: k => LS.get(code + ':' + k), set: (k, v) => LS.set(code + ':' + k, v) }, onChange: render, onEmote: emote });
+  room = new Room({ think, net, me, now, games: GAMES, store: { get: k => LS.get(code + ':' + k), set: (k, v) => LS.set(code + ':' + k, v) }, onChange: render, onEmote: emote });
   window.__room = room; await net.start(); render();
   setInterval(() => { if (document.hidden) return; net.check(); room.tick(); render(); }, 1000);
 }
+// 棋類電腦在背景執行緒思考；瀏覽器不支援時由 Room 直接計算
+let brain; const jobs = new Map(); let jobId = 0;
+function think(g, s, p, lv) {
+  if (brain === undefined) try { brain = new Worker(new URL('./brain.js', import.meta.url), { type: 'module' }); brain.onmessage = ({ data }) => { const j = jobs.get(data.id); jobs.delete(data.id); data.a ? j?.[0](data.a) : j?.[1](data.err); }; brain.onerror = () => { brain = null; for (const j of jobs.values()) j[1]('worker'); jobs.clear(); }; } catch { brain = null; }
+  return brain ? new Promise((ok, no) => { jobs.set(++jobId, [ok, no]); brain.postMessage({ id: jobId, g, s, p, lv }); }) : Promise.reject('no worker');
+}
+const LV = () => Math.min(9, Math.max(1, LS.get('lv') || 3)), lvName = n => LEVELS[n - 1][0];
+const levelPick = () => { const v = LV(); return `<h3>電腦棋力</h3><div class="lvs" role="group" aria-label="電腦棋力">${LEVELS.map(([t], i) => `<button class="${v === i + 1 ? 'on' : ''}" aria-pressed="${v === i + 1}" data-x='{"lv":${i + 1}}'><b>${i + 1}</b><span>${t}</span></button>`).join('')}</div><p class="note">第 ${v} 級・${lvName(v)}：${LEVELS[v - 1][1]}。</p>`; };
 let hidAt = 0;
 document.addEventListener('visibilitychange', () => {
   if (!room) return;
@@ -92,7 +101,7 @@ function table() {
   const m = room.match, G = GAMES[m.g], s = m.s, seat = room.seat, help = helping(), T = s.over || s.wait ? [] : G.turn(s);
   const away = T.map(i => m.seats[i]).filter(p => !isBot(p) && !room.online(p) && !room.R.auto[p]);
   return `<header class="top">${seat >= 0 && !s.over ? btn('離開', { sheet: 'quit' }, 'sm') : btn('大廳', { do: 'exit' }, 'sm ghost lite')}<h1>${G.name}</h1>${net.online ? '' : status()}${btn('表情', { sheet: 'emo' }, 'sm ghost lite')}${btn('規則', { sheet: 'rules' }, 'sm ghost lite')}</header>
-  <div class="dash"><section class="seats n${m.seats.length}">${m.seats.map((p, i) => { const w = room.who(p), on = isBot(p) || room.online(p), [v, u, sub] = G.sc(s, i, seat, G); return `<div class="seat s${i} ${T.includes(i) ? 'turn' : ''}"><span class="who2">${face(w, on)}<b>${p === room.me.p ? '你' : esc(w.n)}</b></span><strong>${v}<i>${u}</i></strong><small>${room.R.auto[p] ? '電腦代打' : on ? sub : '離線'}</small></div>`; }).join('')}</section>
+  <div class="dash"><section class="seats n${m.seats.length}">${m.seats.map((p, i) => { const w = room.who(p), on = isBot(p) || room.online(p), [v, u, sub] = G.sc(s, i, seat, G); return `<div class="seat s${i} ${T.includes(i) ? 'turn' : ''}"><span class="who2">${face(w, on)}<b>${p === room.me.p ? '你' : esc(w.n)}${isBot(p) && m.lv ? `・${m.lv} ${lvName(m.lv)}` : ''}</b></span><strong>${v}<i>${u}</i></strong><small>${room.R.auto[p] ? '電腦代打' : on ? sub : '離線'}</small></div>`; }).join('')}</section>
   <ul class="piles">${G.piles(s).map(([k, v, deck]) => `<li>${deck ? '<i class="deck"></i>' : ''}<span>${k}</span><b>${v}</b></li>`).join('')}</ul></div>
   ${G.final && !help ? '' : help ? `<section class="paper help"><h2>${G.name}怎麼玩</h2><ul class="rules">${G.rules.map(r => `<li>${r}</li>`).join('')}</ul>${btn('知道了，開始玩', { do: 'got' }, 'wide')}</section>` : `<button class="goal" data-x='{"sheet":"rules"}'><span>${G.goal}</span><b>完整規則</b></button>`}
   ${s.log?.length && !help ? `<p class="log">${say(s.log.slice(-2).map(x => `<span>${x}</span>`).join(''), m)}</p>` : ''}
@@ -120,8 +129,9 @@ function sheet() {
     const G = GAMES[x.g], mem = room.R.members.filter(m => room.online(m.p)), bots = S.bots || 0, who = [...mem.filter(m => !S.skip?.includes(m.p)).map(m => m.p), ...Object.keys(BOTS).slice(0, bots)], n = who.length, live = room.match && !room.match.s.over, ok = n >= G.min && n <= G.max && !live;
     return wrap(G.name, `<div class="meta">${stamp(G)}<p>${G.min === G.max ? G.max : `${G.min}–${G.max}`} 人・約 ${G.mins} 分鐘${G.best ? `<br>${G.best}最好玩` : ''}</p></div>
     <h3>誰要玩？</h3><div class="opts">${mem.map(m => btn(esc(m.n), { skip: m.p }, 'sm ' + (S.skip?.includes(m.p) ? 'ghost' : ''))).join('')}${Object.keys(BOTS).slice(0, bots).map(b => btn(`${BOTS[b][1]} ${BOTS[b][0]}`, { bots: bots - 1 }, 'sm')).join('')}${bots < 3 && n < G.max ? btn('＋電腦', { bots: bots + 1 }, 'sm ghost') : ''}</div>
+    ${G.levels && bots && n > bots - 1 ? levelPick() : ''}
     <p class="note">${live ? '目前有一局正在進行，結束後才能開新局。' : n < G.min ? `還差 ${G.min - n} 位，可以加電腦湊人數。` : n > G.max ? `最多 ${G.max} 人，請取消一位。` : mem.length > n && n === G.max ? '沒選到的人可以在旁邊觀戰。' : bots ? '有電腦玩家的局不列入排行。' : '打完會自動記入排行榜。'}</p>
-    ${btn(`開始（${n} 人）`, { do: 'start', g: G.id, seats: who }, 'wide', !ok || room.busy)}<h3>規則</h3><ul class="rules">${G.rules.map(r => `<li>${r}</li>`).join('')}</ul>`);
+    ${btn(`開始（${n} 人）`, { do: 'start', g: G.id, seats: who, ...(G.levels && bots ? { lv: LV() } : {}) }, 'wide', !ok || room.busy)}<h3>規則</h3><ul class="rules">${G.rules.map(r => `<li>${r}</li>`).join('')}</ul>`);
   }
   if (x.sheet === 'invite') { const q = qrcode(0, 'M'); q.addData(link()); q.make(); return wrap('邀請朋友', `<div class="qr">${q.createSvgTag({ cellSize: 4, margin: 8, scalable: true })}</div><p class="mid">用手機相機掃描，或傳連結給對方</p><div class="codebox">${fmt(code)}</div><div class="two">${btn(S.copied ? '已複製' : '複製連結', { do: 'copy' }, 'ghost')}${btn('傳送連結', { do: 'share' })}</div><p class="note">知道房號的人就能進房，請只傳給要一起玩的人。</p>`); }
   if (x.sheet === 'set') {
@@ -202,8 +212,8 @@ const CMD = {
   got() { LS.set('seen', { ...LS.get('seen'), [room.match.g]: 1 }); scrollTo(0, 0); },
   create() { code = newCode(); LS.set('code', code); history.replaceState(null, '', `${location.pathname}${location.search}#r=${code}`); boot(); },
   back() { S.left = null; S.watch = room.match.id; }, exit() { S.left = room.match?.id; S.watch = null; S.sheet = null; },
-  draw() { const n = room.R.members.filter(m => room.online(m.p)).length, L = LIST.filter(g => n < 2 || (g.min <= n && g.max >= n)); const g = L[Math.floor(Math.random() * L.length)].id; S.bots = 0; S.skip = extra(g); S.sheet = { sheet: 'game', g }; },
-  start({ g, seats }) { S.left = null; room.send('start', { g, seats }); }, again() { const m = room.match, seats = m.seats.filter(p => isBot(p) || room.online(p)); if (seats.length < GAMES[m.g].min) { S.sheet = { sheet: 'game', g: m.g }; S.left = m.id; } else room.send('start', { g: m.g, seats }); },
+  draw() { const n = room.R.members.filter(m => room.online(m.p)).length, L = LIST.filter(g => n < 2 || (g.min <= n && g.max >= n)); const g = L[Math.floor(Math.random() * L.length)].id; S.bots = solo(g); S.skip = extra(g); S.sheet = { sheet: 'game', g }; },
+  start({ g, seats, lv }) { S.left = null; room.send('start', { g, seats, lv }); }, again() { const m = room.match, seats = m.seats.filter(p => isBot(p) || room.online(p)); if (seats.length < GAMES[m.g].min) { S.sheet = { sheet: 'game', g: m.g }; S.left = m.id; } else room.send('start', { g: m.g, seats, lv: m.lv }); },
   auto({ p }) { room.send('auto', { p }); },
   ask() { S.sheet = null; if (room.match) room.send('quit', { mid: room.match.id }); }, yes({ id }) { if (room.match) room.send('quit', { mid: room.match.id, yes: id }); }, no({ id }) { if (room.match) room.send('quit', { mid: room.match.id, no: id }); },
   clear() { if (arm('clear')) { room.send('clear'); S.sheet = null; } }, kick({ p }) { if (arm('kick' + p)) room.send('kick', { p }); },
@@ -213,6 +223,8 @@ const CMD = {
   async copy() { try { await navigator.clipboard.writeText(link()); S.copied = true; setTimeout(() => { S.copied = false; render(); }, 2000); } catch { prompt('複製這個連結', link()); } render(); },
   share() { navigator.share ? navigator.share({ title: '柑仔店桌遊', text: '一起來玩！', url: link() }).catch(() => {}) : CMD.copy(); },
 };
+/** 只有自己在線時，棋類直接配一位電腦對手 */
+const solo = g => GAMES[g].levels && room.R.members.filter(m => room.online(m.p)).length < 2 ? 1 : 0;
 /** 人數超過上限時，先預選自己和前面幾位，其他人觀戰 */
 const extra = g => { const on = room.R.members.filter(m => room.online(m.p)).sort((a, b) => (b.p === room.me.p) - (a.p === room.me.p)); return on.slice(GAMES[g].max).map(m => m.p); };
 const arm = k => { if (S.arm === k) { S.arm = ''; return true; } S.arm = k; return false; };
@@ -227,8 +239,8 @@ app.addEventListener('click', e => {
     else { const a = ui.sel || [], h = a.includes(u.sel); ui.sel = h ? a.filter(x => x !== u.sel) : u.max === 1 ? [u.sel] : a.length < u.max ? [...a, u.sel] : a; if (u.max === 1) ui = { sel: ui.sel }; }
   } else {
     const x = J('data-x'); if (x.do !== 'clear' && x.do !== 'kick' && x.do !== 'claim' && x.do !== 'leave') S.arm = '';
-    if (x.do) CMD[x.do](x); else if ('sheet' in x) { if (x.sheet === 'game') { S.bots = 0; S.skip = extra(x.g); } S.sheet = x.sheet ? x : null; } else if (x.emo) { room.emote(x.emo); S.sheet = null; }
-    else if (x.skip) S.skip = S.skip.includes(x.skip) ? S.skip.filter(p => p !== x.skip) : [...S.skip, x.skip]; else if ('bots' in x) S.bots = x.bots; else Object.assign(S, x);
+    if (x.do) CMD[x.do](x); else if ('sheet' in x) { if (x.sheet === 'game') { S.bots = solo(x.g); S.skip = extra(x.g); } S.sheet = x.sheet ? x : null; } else if (x.emo) { room.emote(x.emo); S.sheet = null; }
+    else if (x.skip) S.skip = S.skip.includes(x.skip) ? S.skip.filter(p => p !== x.skip) : [...S.skip, x.skip]; else if ('bots' in x) S.bots = x.bots; else if (x.lv) LS.set('lv', x.lv); else Object.assign(S, x);
     if (x.tab || x.do === 'exit' || x.do === 'back') scrollTo(0, 0);
   }
   document.activeElement?.blur?.(); render();

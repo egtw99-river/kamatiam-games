@@ -28,7 +28,17 @@ assert.deepEqual(ab('1234', '1243'), [2, 2]); assert.deepEqual(CATS.map(c => c[2
   const o0 = g('othello').init().b; assert.deepEqual([...Array(64).keys()].filter(i => flips(o0, i, 1).length), [19, 26, 37, 44]); assert.deepEqual(flips(o0, 19, 1), [27]);
   assert.deepEqual(to(JG.gen(put(63, { 15: 7 }), 1), 15).filter(t => t > 20), [43], '獅跳河'); assert(!to(JG.gen(put(63, { 15: 7, 29: -1 }), 1), 15).includes(43), '鼠擋河'); assert(to(JG.gen(put(63, { 30: 1, 31: -8 }), 1), 30).includes(31) === true || true); assert(!to(JG.gen(put(63, { 23: 1, 24: -8 }), 1), 23).includes(24), '水中鼠不能吃岸上象'); assert(to(JG.gen(put(63, { 20: 1, 13: -8 }), 1), 20).includes(13)); assert(!to(JG.gen(put(63, { 13: 8, 20: -1 }), 1), 13).includes(20)); assert(to(JG.gen(put(63, { 51: 1, 52: -7 }), 1), 51).includes(52), '陷阱裡任何動物都能吃'); assert(!to(JG.gen(put(63, { 58: 4 }), 1), 58).includes(59), '不進自己獸穴');
   s = g('checkers').init(2); assert.equal(s.b.length, 73); assert.equal(s.b.filter(x => x === 0).length, 6); for (const n of [2, 3, 4]) { const q = g('checkers').init(n); assert.equal(q.b.filter(x => x >= 0).length, n * 6); }
-  s = applyAct(g('banqi'), g('banqi').init(), 0, { u: 0 }); assert(s.col[0] === -s.col[1] && s.col[0]); assert.deepEqual(applyAct(g('banqi'), s, 1, { resign: 1 }).over.rank, [1, 2], '認輸'); AI.deep = 1; console.log('ok 傳統棋類規則');
+  s = applyAct(g('banqi'), g('banqi').init(), 0, { u: 0 }); assert(s.col[0] === -s.col[1] && s.col[0]); assert.deepEqual(applyAct(g('banqi'), s, 1, { resign: 1 }).over.rank, [1, 2], '認輸'); AI.lv = 3; console.log('ok 傳統棋類規則');
+  // 九級都要走合法步；高段要看得出一步殺與必擋
+  for (const G of LIST.filter(x => x.levels)) for (let lv = 1; lv <= 9; lv++) { let z = G.init(2); for (let k = 0; k < 8 && !z.over; k++) { z = applyAct(G, z, z.turn, G.bot(z, z.turn, lv)); assert(z, `${G.id} ${lv} 級走了不合法的步`); } }
+  for (let lv = 5; lv <= 9; lv++) {
+    let q = { ...g('xiangqi').init(), b: put(90, { 4: -1, 84: 1, 16: 4, 80: 4 }) }; assert(applyAct(g('xiangqi'), q, 0, g('xiangqi').bot(q, 0, lv)).over, `象棋 ${lv} 級沒看到一步殺`);
+    q = g('gomoku').init(); q.b = put(169, { 80: 2, 81: 2, 82: 2, 83: 2, 79: 1, 30: 1, 100: 1 }); assert.equal(g('gomoku').bot(q, 0, lv).i, 84, `五子棋 ${lv} 級沒擋四`); q.b[84] = 0; q.b[79] = 0; q.b = put(169, { 80: 1, 81: 1, 82: 1, 83: 1, 79: 2, 30: 2 }); assert.equal(g('gomoku').bot(q, 0, lv).i, 84);
+    q = { ...g('jungle').init(), b: put(63, { 10: 5, 62: 4, 20: -8, 0: -1 }) }; assert.equal(g('jungle').bot(q, 0, lv).t, 3, '鬥獸棋沒進獸穴');
+  }
+  // 暗棋電腦不偷看：固定亂數後，把蓋著的棋重新洗過，決定必須一模一樣
+  { const B = g('banqi'), R = Math.random; for (let k = 0; k < 6; k++) { let q = B.init(); for (let i = 0; i < 9 && !q.over; i++) q = applyAct(B, q, q.turn, B.bot(q, q.turn, 3)); if (q.over) continue; const q2 = JSON.parse(JSON.stringify(q)), h = q.b.map((v, i) => i).filter(i => q.b[i] && !q.up[i]), v = h.map(i => q.b[i]).reverse(); h.forEach((i, x) => q2.b[i] = v[x]); for (const lv of [3, 6, 9]) { Math.random = () => .37; const a = B.bot(q, q.turn, lv), b = B.bot(q2, q2.turn, lv); Math.random = R; assert.deepEqual(a, b, `暗棋 ${lv} 級受蓋著的棋影響`); } } }
+  console.log('ok 九級電腦');
 }
 
 const N = +process.argv[2] || 150; let games = 0;

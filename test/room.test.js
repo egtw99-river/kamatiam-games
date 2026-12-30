@@ -1,6 +1,6 @@
 // 用假的網路（延遲＋15% 掉包＋亂序）驗證連線邏輯。
 import assert from 'node:assert/strict'; import { mock } from 'node:test';
-import { Room, standings } from '../js/room.js'; import { GAMES } from '../js/games/index.js'; import { AI } from '../js/games/trad.js'; AI.deep = 1;
+import { Room, standings } from '../js/room.js'; import { GAMES } from '../js/games/index.js'; import { AI } from '../js/games/trad.js'; AI.lv = 3;
 mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1.8e12 });
 const flush = () => new Promise(r => setImmediate(r));
 async function run(ms) { for (let i = 0; i < ms; i += 50) { mock.timers.tick(50); if (Date.now() % 1000 === 0) devs.forEach(d => d.room.tick()); } await flush(); }

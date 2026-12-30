@@ -14,8 +14,8 @@ export function applyAct(G, s, seat, a) {
 }
 
 export class Room {
-  constructor({ net, me, store, games, now = Date.now, onChange = () => {}, onEmote = () => {} }) {
-    Object.assign(this, { net, me, store, games, now, onChange, onEmote });
+  constructor({ net, me, store, games, now = Date.now, onChange = () => {}, onEmote = () => {}, think = null }) {
+    Object.assign(this, { net, me, store, games, now, onChange, onEmote, think });
     this.R = store.get('R') || null; this.recs = new Map((store.get('recs') || []).map(r => [r.i, r])); this.names = store.get('names') || {};
     this.seen = new Map(); this.pend = []; this.settle = Infinity; this.paused = false; this.netIds = new Set(); this.hb = 0; this.aid = 0; this.keepAt = 0; this.pubAt = 0;
   }
@@ -32,7 +32,7 @@ export class Room {
 
   // ---- 生命週期
   connected() { this.settle = Math.min(this.settle, this.now() + SETTLE); this.beat({ hi: 1 }); this.onChange(); }
-  pause() { this.beat({ off: 1 }); if (this.host) this.keep(true); this.paused = true; clearTimeout(this.timer); }
+  pause() { this.beat({ off: 1 }); if (this.host) this.keep(true); this.paused = true; clearTimeout(this.timer); this.timer = null; }
   resume() { this.paused = false; this.settle = this.now() + SETTLE; this.hb = 0; this.beat({ hi: 1 }); this.onChange(); }
   beat(x = {}) { this.hb = this.now(); this.net.send('p', this.me.p, { ...x, v: this.R ? [this.R.t, this.R.v] : [0, 0] }); }
 
@@ -116,12 +116,13 @@ export class Room {
     if (m.ask && !this.waiting(m).length) this.R.m = null;
   }
   waiting(m = this.match) { return m?.ask ? m.seats.filter(p => !isBot(p) && !m.ask.ok.includes(p) && this.online(p)) : []; }
-  begin({ g, seats }) {
+  begin({ g, seats, lv }) {
     const R = this.R, G = this.games[g]; if (!G || (R.m && !R.m.s.over)) return;
     seats = [...new Set(seats)].filter(p => BOTS[p] || R.members.some(m => m.p === p));
     if (seats.length < G.min || seats.length > G.max) return;
     for (let i = seats.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [seats[i], seats[j]] = [seats[j], seats[i]]; }
     R.auto = {}; R.m = { id: rid(), g, seats, s: G.init(seats.length) };
+    if (G.levels && seats.some(isBot)) R.m.lv = Math.min(9, Math.max(1, Math.round(+lv) || 5)); // 電腦棋力 1–9
   }
   commit() { this.R.v++; this.record(); this.store.set('R', this.R); this.publish(); this.schedule(); this.onChange(); }
   publish() { this.pubAt = this.now(); this.net.send('s', this.me.p, this.R); this.keep(); }
@@ -135,7 +136,12 @@ export class Room {
     const G = this.games[m.g], s = m.s, go = (ms, fn) => { const v = this.R.v; this.timer = setTimeout(() => { this.timer = null; if (!this.host || this.paused || this.R.v !== v) return; this.R = clone(this.R); fn(this.R.m); this.commit(); }, ms); };
     if (s.wait) return go(s.wait, m => { delete m.s.wait; G.tick(m.s); });
     const b = G.turn(s).find(i => isBot(m.seats[i]) || this.R.auto[m.seats[i]]);
-    if (b !== undefined) go(s.par ? 350 : 1100, m => { const x = applyAct(G, m.s, b, G.bot(m.s, b)); if (x) m.s = x; });
+    if (b === undefined) return;
+    const move = m => { const x = applyAct(G, m.s, b, G.bot(m.s, b, m.lv)); if (x) m.s = x; };
+    if (!this.think || !G.levels) return go(s.par ? 350 : 1100, move);
+    // 棋類在背景思考；太久沒回應就改在這裡直接算
+    const v = this.R.v, t0 = this.now(), ok = () => this.host && !this.paused && this.R.v === v; go(25000, move);
+    this.think(m.g, s, b, m.lv).then(a => setTimeout(() => { if (!ok()) return; clearTimeout(this.timer); this.timer = null; this.R = clone(this.R); const x = applyAct(G, this.R.m.s, b, a); if (x) this.R.m.s = x; else move(this.R.m); this.commit(); }, Math.max(0, 1100 - (this.now() - t0))), () => { if (ok()) go(300, move); });
   }
 
   // ---- 戰績：各裝置各存一份，聯集合併，不會互相覆蓋

@@ -1,8 +1,9 @@
 // 傳統棋類：象棋、暗棋、五子棋、圍棋、黑白棋、鬥獸棋、跳棋
+import { chessMove, chessLv, gomokuMove, othelloMove, goMove, darkMove, hopMove } from './ai.js';
 import { rnd, pick, range, shuffle, sum, say, finishBy, B, U, act, loc, status, glide, versus } from './lib.js';
 
-/** 電腦思考深度；測試時調低以加快速度 */
-export const AI = { deep: 3 };
+/** 沒指定等級時的電腦棋力（代打用）；測試時調低以加快速度 */
+export const AI = { lv: 5 };
 const at = ([x, y]) => `transform:translate(${x}px,${y}px)`, key = () => 1 + rnd(1e9);
 const CN = '一二三四五六七八九', FW = '１２３４５６７８９';
 /** 兩人對局結束。w 為贏家座位，-1 是和局 */
@@ -19,19 +20,6 @@ const slide = (s, xy, d = 380) => { const m = s.mv; if (m) glide(m.k, '[data-t="
 const mark = (xy, r, c) => `<circle class="${c}" cx="${xy[0]}" cy="${xy[1]}" r="${r}"/>`;
 const chip = (t, c) => `<i class="pc ${c}">${t}</i>`;
 const hashOf = (b, t) => { let h = t + 7; for (const x of b) h = (h * 31 + x + 9) | 0; return h; };
-
-// ---------- 走子棋共用的電腦：往前看幾步，最後把連續吃子算完
-function think(K, b, sd, deep, hs = []) {
-  const ord = L => L.sort((x, y) => K.val(b[y[1]]) - K.val(b[x[1]]));
-  const neg = (sd, d, al, be, q) => {
-    let L = K.gen(b, sd); if (d <= 0) { const st = sd * K.ev(b); if (q <= 0 || st >= be) return st; if (st > al) al = st; L = L.filter(m => b[m[1]]); } else if (!L.length) return -8000;
-    for (const [f, t] of ord(L)) { if (K.win(b, f, t)) return 9000 + d; const x = b[t]; b[t] = b[f]; b[f] = 0; const v = -neg(-sd, d - 1, -be, -al, d <= 0 ? q - 1 : q); b[f] = b[t]; b[t] = x; if (v > al) al = v; if (al >= be) break; }
-    return al;
-  };
-  let best = null, bv = -1e9;
-  for (const [f, t] of ord(K.legal(b, sd, hs))) { if (K.win(b, f, t)) return [f, t]; const x = b[t]; b[t] = b[f]; b[f] = 0; const rep = hs.filter(h => h === hashOf(b, -sd)).length; const v = -neg(-sd, deep - 1, -1e9, -bv + 6, 4) - rep * 40 + Math.random() * 6; b[f] = b[t]; b[t] = x; if (v > bv) { bv = v; best = [f, t]; } }
-  return best;
-}
 
 // ==================== 象棋 ====================
 // 棋盤 90 格，由上往下；正數紅方、負數黑方；1 帥 2 仕 3 相 4 俥 5 傌 6 炮 7 兵
@@ -77,7 +65,7 @@ const xiangqi = duel({
     s.fx = { p, v, x, nt, m: stuck ? (s.ck ? '將死！' : '無路可走！') : s.ck ? '將軍！' : '' }; say(s, `{${p}} ${nt}${x ? '，吃' + xn(x) : ''}${s.fx.m ? '，' + s.fx.m : ''}`);
     if (stuck) end(s, p, s.ck ? '將死對手' : '困死對手', s.ck ? '被將死' : '無路可走'); else if (s.idle >= 80) end(s, -1, '40 回合沒有吃子'); else if (s.hs.filter(h => h === s.hs.at(-1)).length >= 3) end(s, -1, '同樣局面出現三次');
   },
-  bot(s, p) { const m = think(XQ, [...s.b], xside(p), AI.deep, s.hs); return { f: m[0], t: m[1] }; },
+  bot(s, p, lv = AI.lv) { const sd = xside(p), m = chessMove(XQ, [...s.b], sd, chessLv(lv), XQ.legal([...s.b], sd, s.hs), b => s.hs.filter(h => h === hashOf(b, -sd)).length); return { f: m[0], t: m[1] }; },
   fx: s => s.fx && { p: s.fx.p, big: !!(s.fx.x || s.fx.m), h: `${s.fx.x ? versus(`{${s.fx.p}}`, chip(xn(s.fx.v), xc(s.fx.v)), '吃', `{${1 - s.fx.p}}`, chip(xn(s.fx.x), xc(s.fx.x) + ' lost')) : `<div class="fxone"><small>{${s.fx.p}}</small>${chip(xn(s.fx.v), xc(s.fx.v))}</div>`}<p>${s.fx.nt}${s.fx.m ? `　<b>${s.fx.m}</b>` : ''}</p>` },
   xy: (me, i) => { const k = me === 1 ? 89 - i : i; return [20 + k % 9 * 40, 20 + Math.floor(k / 9) * 40]; },
   mount(s, me) { slide(s, i => this.xy(me, i)); },
@@ -120,12 +108,7 @@ const banqi = duel({
     const q = 1 - p; s.turn = q; if (s.col[q] && !s.b.some(v => v * s.col[q] > 0)) return end(s, p, '吃光對方的棋', '棋被吃光');
     if (!s.b.some((v, i) => v && !s.up[i]) && !darkMoves(s.b, s.up, s.col[q]).length) return end(s, p, '對手無棋可動', '無棋可動'); if (s.idle >= 50) end(s, -1, '50 步沒有翻棋或吃子');
   },
-  bot(s, p) {
-    const sg = s.col[p], hid = range(32).filter(i => s.b[i] && !s.up[i]); if (!sg) return { u: pick(hid) };
-    const V = v => BV[Math.abs(v)], risk = (b, up) => { let m = 0; for (const [, t] of darkMoves(b, up, -sg)) if (b[t]) m = Math.max(m, V(b[t])); return m; }, now = risk(s.b, s.up); let best = hid.length ? { u: pick(hid) } : null, bv = hid.length ? -now * .9 + 1.5 : -1e9;
-    for (const [f, t] of darkMoves(s.b, s.up, sg)) { const b = [...s.b], up = [...s.up], x = b[t]; b[t] = b[f]; b[f] = 0; up[t] = 1; up[f] = 0; const hit = darkMoves(b, up, sg).filter(m => b[m[1]]); let v = (x ? V(x) + 2 : 0) - risk(b, up) * .9 + Math.max(0, ...hit.map(m => V(b[m[1]]))) * .12 + Math.random(); if (!x) { const d = Math.min(9, ...range(32).filter(j => up[j] && b[j] * sg < 0 && outranks(Math.abs(b[t]), Math.abs(b[j]))).map(j => Math.abs((j >> 3) - (t >> 3)) + Math.abs((j & 7) - (t & 7)))); v -= d * .35; } if (v > bv) { bv = v; best = { f, t }; } }
-    return best;
-  },
+  bot: (s, p, lv = AI.lv) => darkMove(s, p, lv, darkMoves, outranks),
   fx: s => s.fx && { p: s.fx.p, big: !!s.fx.x, h: s.fx.x ? versus(`{${s.fx.p}}`, chip(xn(s.fx.v), xc(s.fx.v)), '吃', `{${1 - s.fx.p}}`, chip(xn(s.fx.x), xc(s.fx.x) + ' lost')) : `<div class="fxone"><small>{${s.fx.p}}</small>${chip(xn(s.fx.v), xc(s.fx.v))}<b>${s.fx.go ? '走一格' : '翻棋'}</b></div>` },
   xy: i => [22.5 + (i & 7) * 45, 22.5 + (i >> 3) * 45], mount(s) { if (s.mv && s.mv.f !== s.mv.t) slide(s, this.xy); },
   view(s, me, ui) {
@@ -162,11 +145,7 @@ const gomoku = duel({
     if (!Number.isInteger(i) || s.b[i] !== 0) return false; s.b[i] = p + 1; s.mv = { t: i }; const w = DR.map(d => runOf(s.b, i, d, p + 1)[0]).find(l => l.length >= 5), m = Math.max(...DR.map(d => { const [l, o] = runOf(s.b, i, d, p + 1); return o === 2 && l.length === 3 ? 3 : l.length === 4 && o ? 4 : 0; }));
     const T = w ? '連成五子！' : m === 4 ? '四子連線！' : m === 3 ? '活三！' : ''; s.fx = { p, at: place(i)(GN) + (T ? '　' + T : '') }; say(s, `{${p}} 下在${s.fx.at}`); s.turn = 1 - p; if (w) { s.line = w; end(s, p, '五子連線'); } else if (s.b.every(x => x)) end(s, -1, '棋盤下滿');
   },
-  bot(s, p) {
-    if (!s.no) return { i: 84 }; let best = -1, bv = -1; const W = (l, o) => l >= 5 ? 1e6 : l === 4 ? (o === 2 ? 5e4 : o ? 6e3 : 0) : l === 3 ? (o === 2 ? 5e3 : o ? 300 : 0) : l === 2 ? (o === 2 ? 250 : o ? 30 : 0) : o;
-    s.b.forEach((v, i) => { if (v) return; const r = Math.floor(i / GN), c = i % GN; if (!range(25).some(k => s.b[gi(r + Math.floor(k / 5) - 2, c + k % 5 - 2)] > 0)) return; let t = Math.random() * 20 - Math.hypot(r - 6, c - 6); for (const d of DR) { const [a, o] = runOf(s.b, i, d, p + 1), [e, q] = runOf(s.b, i, d, 2 - p); t += W(a.length, o) * 1.15 + W(e.length, q); } if (t > bv || best < 0) { bv = t; best = i; } });
-    return { i: best };
-  },
+  bot: (s, p, lv = AI.lv) => ({ i: gomokuMove(s.b, p + 1, lv) }),
   fx: s => stoneFx(s, ''),
   view(s, me, ui) { const [c, h] = crossBoard(s, GN, me, ui, { ok: () => true, stars: [42, 48, 84, 120, 126] }); return `${head(s, me, `你是${BW[me]}子，${c === undefined ? '點一個交叉點' : '確認後就下這裡'}`, '下棋')}${h}${foot(s, me, ui, me < 0 ? '' : B('下這裡', { i: c }, { dis: c === undefined, cls: 'grow' }))}`; },
 });
@@ -187,14 +166,19 @@ const weiqi = duel({
     else { const r = Number.isInteger(i) ? goPlay(s.b, i, p + 1, s.ko) : null; if (!r) return false; const [b, x] = r, [g, l] = group(b, i); s.b = b; s.ko = x.length === 1 && g.length === 1 && l.size === 1 ? x[0] : -1; s.cap[p] += x.length; s.ps = 0; s.mv = { t: i }; s.fx = { p, x: x.length, at: place(i)(WN) }; say(s, `{${p}} 下在${s.fx.at}${x.length ? `，提 ${x.length} 子` : ''}`); }
     s.turn = 1 - p; if (s.ps >= 2 || s.no >= 180) { const o = goArea(s.b), A = [1, 2].map(v => o.filter(x => x === v).length), T = [A[0], A[1] + KOMI], w = T[0] > T[1] ? 0 : 1; s.own = o; end(s, w, ''); s.over.score = T; s.over.txt = T.map((x, k) => k ? `${x} 目（含貼 5.5）` : `${x} 目`); }
   },
-  bot(s, p) {
-    const v = p + 1, own = goArea(s.b), full = s.no > 8; let best = null, bv = full ? .4 : -99;
+  /** 每個合法位置的直覺分數 */
+  sense(s, p, z) {
+    const v = p + 1, own = goArea(s.b), full = s.no > 8, L = [];
     for (let i = 0; i < 81; i++) {
-      const r = goPlay(s.b, i, v, s.ko); if (!r) continue; const [b, x] = r, [g, l] = group(b, i), nb = WNB[i], y = Math.floor(i / 9), c = i % 9; if (full && nb.every(j => s.b[j] === v)) continue; let t = x.length * 9 + Math.random() * 1.6;
+      const r = goPlay(s.b, i, v, s.ko); if (!r) continue; const [b, x] = r, [g, l] = group(b, i), nb = WNB[i], y = Math.floor(i / 9), c = i % 9; if (full && nb.every(j => s.b[j] === v)) continue; let t = x.length * 9 + Math.random() * z;
       if (l.size === 1) t -= g.length * 8; else if (l.size === 2) t -= 1; for (const j of new Set(nb)) { if (s.b[j] === v) { const [h, q] = group(s.b, j); if (q.size === 1 && l.size > 1) t += h.length * 8; else if (q.size === 2 && l.size > 2) t += 2; } else if (b[j] === 3 - v) { const [h, q] = group(b, j); t += q.size === 1 ? 2 + h.length * 2 : q.size === 2 ? 1.5 : .8; } }
-      if (full && own[i] === v && !x.length) t -= 6; if (full && own[i] === 3 - v) t -= 3; const e = Math.min(y, c, 8 - y, 8 - c); t += [-2, .3, 1.6, 1.4, 1.2][e] * (s.no < 30 ? 1 : .4); let far = 9; s.b.forEach((z, j) => { if (z) far = Math.min(far, Math.abs(Math.floor(j / 9) - y) + Math.abs(j % 9 - c)); }); t += far === 1 ? .2 : far <= 3 ? 1.2 : .6; if (t > bv) { bv = t; best = { i }; }
+      if (full && own[i] === v && !x.length) t -= 6; if (full && own[i] === 3 - v) t -= 3; const e = Math.min(y, c, 8 - y, 8 - c); t += [-2, .3, 1.6, 1.4, 1.2][e] * (s.no < 30 ? 1 : .4); let far = 9; s.b.forEach((z, j) => { if (z) far = Math.min(far, Math.abs(Math.floor(j / 9) - y) + Math.abs(j % 9 - c)); }); t += far === 1 ? .2 : far <= 3 ? 1.2 : .6; L.push([i, t]);
     }
-    return best || { pass: 1 };
+    return L;
+  },
+  bot(s, p, lv = AI.lv) {
+    const A = goArea(s.b), d = (A.filter(x => x === 1).length - A.filter(x => x === 2).length - KOMI) * (p ? -1 : 1); if (s.ps && d > 0) return { pass: 1 }; // 對手虛手而我領先，就結束
+    const i = goMove(s, p, lv, z => this.sense(s, p, z)); return i < 0 ? { pass: 1 } : { i };
   },
   fx: s => stoneFx(s, '提'),
   view(s, me, ui) {
@@ -216,7 +200,7 @@ const othello = duel({
     const F = Number.isInteger(i) && i >= 0 && i < 64 ? flips(s.b, i, p + 1) : []; if (!F.length) return false; [i, ...F].forEach(j => s.b[j] = p + 1); s.mv = { t: i, F }; s.fx = { p, x: F.length, at: place(i)(8) }; say(s, `{${p}} 下在${s.fx.at}，翻 ${F.length} 子`);
     s.turn = 1 - p; if (!canPut(s.b, 2 - p).length) { if (canPut(s.b, p + 1).length) { s.turn = p; say(s, `{${1 - p}} 沒地方下，跳過`); s.fx.at += '，對手跳過'; } else { const n = [1, 2].map(v => s.b.filter(x => x === v).length); end(s, n[0] === n[1] ? -1 : n[0] > n[1] ? 0 : 1, ''); s.over.score = n; s.over.unit = '子'; delete s.over.txt; } }
   },
-  bot(s, p) { let best = null, bv = -1e9; for (const i of canPut(s.b, p + 1)) { const b = [...s.b], F = flips(b, i, p + 1); [i, ...F].forEach(j => b[j] = p + 1); const o = canPut(b, 2 - p), v = ow(i) + (s.no > 48 ? F.length * 6 : -F.length) - o.length * 4 - (o.length ? Math.max(...o.map(ow)) * .8 : -40) + Math.random() * 5; if (v > bv) { bv = v; best = i; } } return { i: best }; },
+  bot: (s, p, lv = AI.lv) => ({ i: othelloMove(s.b, p + 1, lv) }),
   fx: s => stoneFx(s, '翻'),
   view(s, me, ui) {
     const my = !s.over && s.turn === me, L = my ? canPut(s.b, me + 1) : [], P = i => [(i & 7) * 45 + 22.5, (i >> 3) * 45 + 22.5];
@@ -256,7 +240,7 @@ const jungle = duel({
     say(s, `{${p}} 的${JN[Math.abs(v)]}${m === '走一格' && x ? '' : x && trap ? '' : m}${x ? `吃掉${JN[Math.abs(x)]}` : ''}`); s.turn = 1 - p; s.hs.push(hashOf(s.b, -sd));
     if (home) end(s, p, '攻進獸穴', '獸穴失守'); else if (!s.b.some(z => z * sd < 0)) end(s, p, '吃光對方', '動物被吃光'); else if (!JG.gen(s.b, -sd).length) end(s, p, '對手無路可走', '無路可走'); else if (s.idle >= 60) end(s, -1, '30 回合沒有吃子'); else if (s.hs.filter(h => h === s.hs.at(-1)).length >= 3) end(s, -1, '同樣局面出現三次');
   },
-  bot(s, p) { const m = think(JG, [...s.b], xside(p), AI.deep, s.hs); return { f: m[0], t: m[1] }; },
+  bot(s, p, lv = AI.lv) { const sd = xside(p), m = chessMove(JG, [...s.b], sd, chessLv(lv, true), JG.gen(s.b, sd), b => s.hs.filter(h => h === hashOf(b, -sd)).length); return { f: m[0], t: m[1] }; },
   fx: s => { const x = s.fx, P = (v, c = '') => `<i class="pc beast s${v > 0 ? 0 : 1} ${c}">${JE[Math.abs(v)]}</i>`; return x && { p: x.p, big: !!x.x || x.m === '攻進獸穴！', h: x.x ? versus(`{${x.p}}`, P(x.v), '吃', `{${1 - x.p}}`, P(x.x, 'lost')) + `<p>${JN[Math.abs(x.v)]}吃${JN[Math.abs(x.x)]}${x.m === '走一格' ? '' : '・' + x.m}</p>` : `<div class="fxone"><small>{${x.p}}</small>${P(x.v)}<b>${JN[Math.abs(x.v)]}${x.m}</b></div>` }; },
   xy: (me, i) => { const k = me === 1 ? 62 - i : i; return [25 + jc(k) * 50, 23 + jr(k) * 46]; }, mount(s, me) { slide(s, i => this.xy(me, i)); },
   view(s, me, ui) {
@@ -290,11 +274,10 @@ const checkers = {
     const won = got === 6 || (got >= 4 && goal.every(i => s.b[i] >= 0)); if (won || s.no >= 60 * s.n) { finishBy(s, range(s.n, i => won && i === p ? 999 : -this.left(s, i)), range(s.n, i => this.in(s, i)), '顆到達'); return; }
     for (let i = 1; i <= s.n; i++) { const q = (p + i) % s.n; if (s.b.some((x, j) => x === q && hops(s.b, j, SEAT[s.n][q]).size)) { s.turn = q; return; } say(s, `{${q}} 沒有路可走，跳過`); } s.turn = p;
   },
-  bot(s, p) { // 看自己接下來兩步，讓全部棋子離終點空位的總距離最小
-    const home = SEAT[s.n][p], g = OPP[home], b = [...s.b], hx = (i, j) => Math.max(...STAR[i].map((v, k) => Math.abs(v - STAR[j][k])));
-    const cost = () => { const fr = CAMP[g].filter(i => b[i] !== p); let v = 0; for (let i = 0; i < b.length; i++) if (b[i] === p) v += CAMP[g].includes(i) ? togo(g, i) * .35 : 3 + (Math.min(...fr.map(j => hx(i, j))) + togo(g, i) * .2) ** 1.25; return v; };
-    const moves = () => b.flatMap((x, f) => x === p ? [...hops(b, f, home).keys()].map(t => [f, t]) : []), go = (f, t) => { b[f] = -1; b[t] = p; }; let best = null, bv = 1e9;
-    for (const [f, t] of moves()) { go(f, t); let v = cost(), w = v; for (const [x, y] of moves()) { go(x, y); w = Math.min(w, cost()); go(y, x); } go(t, f); v = v * .5 + w + Math.random() * .4; if (v < bv) { bv = v; best = { f, t }; } } return best;
+  bot(s, p, lv = AI.lv) {
+    const K = SEAT[s.n], hx = (i, j) => Math.max(...STAR[i].map((v, k) => Math.abs(v - STAR[j][k]))), moves = (b, q) => b.flatMap((x, f) => x === q ? [...hops(b, f, K[q]).keys()].map(t => [f, t]) : []);
+    const cost = (b, q) => { const g = OPP[K[q]], fr = CAMP[g].filter(i => b[i] !== q); let v = 0; for (let i = 0; i < b.length; i++) if (b[i] === q) v += CAMP[g].includes(i) ? togo(g, i) * .35 : 3 + (Math.min(...fr.map(j => hx(i, j))) + togo(g, i) * .2) ** 1.25; return v; };
+    const m = hopMove(s.b, p, lv, moves, cost, s.n === 2 ? 1 - p : -1); return { f: m[0], t: m[1] };
   },
   fx: s => s.fx && { p: s.fx.p, big: false, h: `<div class="fxone"><small>{${s.fx.p}}</small><i class="pc ball s${s.fx.p}"></i><b>${s.fx.k ? `連跳 ${s.fx.k} 次` : '走一格'}</b></div><p>${s.fx.got}／6 顆到達</p>` },
   xy: (s, me, i) => { const [x, y, z] = STAR[i], g = me >= 0 && SEAT[s.n][me] === 'N' ? -1 : 1; return [180 + g * (x - y) / 2 * 36, 206 + g * z * 31.2]; }, mount(s, me) { slide(s, i => this.xy(s, me, i)); },
@@ -305,4 +288,4 @@ const checkers = {
   },
 };
 
-export default [xiangqi, banqi, gomoku, weiqi, othello, jungle, checkers];
+export default [xiangqi, banqi, gomoku, weiqi, othello, jungle, checkers].map(g => Object.assign(g, { levels: true }));
